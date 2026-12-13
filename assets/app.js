@@ -481,7 +481,7 @@ async function leerConLLM(file, texto) {
   try {
     var r = await fetch(LECTOR_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    var j = await r.json(); if (!j || !j.campos) throw new Error(T('respuesta sin campos', 'no fields in response'));
+    var j = await r.json(); if (j && j.error) throw new Error(j.error); if (!j || !j.campos) throw new Error(T('respuesta sin campos', 'no fields in response'));
     return j;
   } finally { clearTimeout(to); }
 }

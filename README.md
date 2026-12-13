@@ -29,7 +29,7 @@ Pensada para grabar un video corto para inversores: **recorrido automático de ~
 ## Probá la tuya: cómo se lee
 
 - **PDF digital o texto pegado:** se lee en el navegador con pdf.js (`assets/vendor/pdfjs`) y reglas de lectura (`assets/lector.js`). El archivo no sale de la computadora.
-- **Foto o escaneo** (o el modo «LLM vía orquestador»): se manda al webhook `aiq-retenciones-lector` del orquestador, donde un LLM lo lee y devuelve los campos con su confianza. Escenario publicado en el orquestador («AI-Q · Lector de constancias de retención (demo)», id nY5G0Hmr9FMiPL12) y exportado en `orquestador/lector-retenciones.n8n.json`; no guarda datos. Eso sí envía la constancia al orquestador y al LLM.
+- **Foto o escaneo** (o el modo «LLM vía orquestador»): se manda al webhook `aiq-retenciones-lector` del orquestador, donde un LLM lo lee y devuelve los campos con su confianza. Escenario publicado en el orquestador («AI-Q · Lector de constancias de retención (demo)», id nY5G0Hmr9FMiPL12) y exportado (versión base, sin credenciales) en `orquestador/lector-retenciones.n8n.json`. El escenario publicado además: solo acepta pedidos desde la página de la demo, rechaza archivos de más de 3 MB, corta en 150 lecturas por día y no guarda las ejecuciones, así que las constancias no quedan almacenadas. Eso sí envía la constancia al orquestador y al LLM.
 - Necesita abrirse por URL (GitHub Pages o un servidor local), no como archivo suelto, para poder cargar pdf.js.
 - Constancias de prueba ficticias en `muestras/`.
 
