@@ -714,5 +714,12 @@ document.addEventListener('keydown', function (e) {
 });
 if (Q.get('cap') === '0') $('#cap').classList.add('off');
 textosFijos();
-ir(0, true);
+// ?paso=try (o el número del paso) abre la demo directo en ese paso: la usa el marco de ai-q.fit
+var PASO0 = (function () {
+  var p = Q.get('paso'); if (!p) return 0;
+  var i = STEPS.findIndex(function (s) { return s.k === p; });
+  if (i < 0) i = parseInt(p, 10);
+  return (i >= 0 && i < STEPS.length) ? i : 0;
+})();
+ir(PASO0, true);
 if (Q.get('auto') === '1') setTimeout(play, 1200);
