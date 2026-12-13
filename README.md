@@ -18,6 +18,7 @@ Pensada para grabar un video corto para inversores: **recorrido automático de ~
 | 05 · Excepciones | Alícuota mayor a la del padrón (borrador de reclamo), constancia faltante (borrador de pedido), lectura dudosa (confirmar importe). |
 | 06 · Resultado | Órdenes conciliadas, crédito fiscal por impuesto y jurisdicción, asiento resumido y descarga en CSV/Excel. |
 | § · El número | Horas recuperadas por mes con supuestos editables. |
+| + · Probá la tuya | Subir una constancia propia (PDF, foto o texto pegado): se lee, se puede corregir, pasa por los mismos controles y se concilia contra una OP editable. No entra en el recorrido automático. |
 
 ## Para grabar
 
@@ -25,13 +26,23 @@ Pensada para grabar un video corto para inversores: **recorrido automático de ~
 - Teclas: `P` reproduce o pausa, `←` `→` cambian de paso, `C` oculta o muestra los subtítulos. `?cap=0` arranca sin subtítulos.
 - Ventana recomendada: 1440×900 o pantalla completa (F11). Ver `GUION.md`.
 
+## Probá la tuya: cómo se lee
+
+- **PDF digital o texto pegado:** se lee en el navegador con pdf.js (`assets/vendor/pdfjs`) y reglas de lectura (`assets/lector.js`). El archivo no sale de la computadora.
+- **Foto o escaneo** (o el modo «LLM vía orquestador»): se manda al webhook `aiq-retenciones-lector` del orquestador, donde un LLM lo lee y devuelve los campos con su confianza. Escenario exportado en `orquestador/lector-retenciones.n8n.json`. Eso sí envía la constancia al orquestador y al LLM.
+- Necesita abrirse por URL (GitHub Pages o un servidor local), no como archivo suelto, para poder cargar pdf.js.
+- Constancias de prueba ficticias en `muestras/`.
+
 ## Archivos
 
 - `index.html` · página.
 - `assets/logic.js` · reglas de negocio (controles, recálculo, conciliación, resumen, el número). Es el mismo código que va en los nodos de código del orquestador: si se cambia una regla, cambiarla en los dos lados.
+- `assets/lector.js` · lector local de constancias y controles de una constancia suelta.
+- `orquestador/lector-retenciones.n8n.json` · escenario del lector con LLM (webhook → LLM → normalización → respuesta).
+- `muestras/` · constancias de prueba.
 - `assets/data.js` · lote ficticio (empresa, clientes, órdenes de pago, constancias y lo que "leyó" el LLM).
 - `assets/app.js`, `assets/app.css` · interfaz y recorrido.
 
 ## Qué es de ejemplo
 
-Empresas, CUIT, números de constancia y montos son ficticios. Las alícuotas de padrón, el régimen de Ganancias (2% sobre el excedente del mínimo, por pago), el porcentaje de IVA y el plan de cuentas son **parámetros de ejemplo**: en cada cliente se cargan los vigentes. La lectura del LLM está simulada (no hay llamadas externas), así que la demo funciona sin conexión. No se envían mails.
+Empresas, CUIT, números de constancia y montos son ficticios. Las alícuotas de padrón, el régimen de Ganancias (2% sobre el excedente del mínimo, por pago), el porcentaje de IVA y el plan de cuentas son **parámetros de ejemplo**: en cada cliente se cargan los vigentes. En el recorrido, la lectura del LLM está simulada para que el video salga siempre igual y funcione sin conexión; solo «Probá la tuya» llama al orquestador, y únicamente para fotos o escaneos. No se envían mails.

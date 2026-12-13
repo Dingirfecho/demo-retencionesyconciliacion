@@ -61,8 +61,10 @@ var STEPS = [
   { k: 'con', n: '04', es: 'Conciliación', en: 'Reconciliation', hold: 4000 },
   { k: 'exc', n: '05', es: 'Excepciones', en: 'Exceptions', hold: 2000 },
   { k: 'res', n: '06', es: 'Resultado', en: 'Result', hold: 9000 },
-  { k: 'num', n: '§', es: 'El número', en: 'The number', hold: 9000 }
+  { k: 'num', n: '§', es: 'El número', en: 'The number', hold: 9000 },
+  { k: 'try', n: '+', es: 'Probá la tuya', en: 'Try your own', hold: 0 }
 ];
+var N_RECORRIDO = STEPS.length - 1;
 function cap(es, en, tag) {
   $('#cap-tag').textContent = tag || (STEPS[S.step].n + ' · ' + T(STEPS[S.step].es, STEPS[S.step].en));
   $('#cap-txt').textContent = T(es, en);
@@ -77,7 +79,7 @@ function pintarNav() {
   $('#b-play').firstChild.textContent = S.auto ? '❚❚ ' : '▶ ';
   $('#b-play span').textContent = S.auto ? T('Pausar recorrido', 'Pause walkthrough') : T('Recorrido automático (2 min)', 'Auto walkthrough (2 min)');
   $('#b-prev').disabled = S.step === 0; $('#b-next').disabled = S.step === STEPS.length - 1;
-  $('#prog').style.width = ((S.step) / (STEPS.length - 1) * 100) + '%';
+  $('#prog').style.width = (Math.min(S.step, N_RECORRIDO - 1) / (N_RECORRIDO - 1) * 100) + '%';
 }
 function textosFijos() {
   document.documentElement.lang = S.lang === 'en' ? 'en' : 'es-AR';
@@ -117,8 +119,9 @@ RENDER.intro = async function (st, tok) {
     '<div class="row"><span class="k">' + T('Impuestos', 'Taxes') + '</span><span class="v">IIBB (4 ' + T('jurisdicciones', 'provinces') + ') · ' + T('Ganancias', 'Income tax') + ' · ' + T('IVA', 'VAT') + '</span></div>' +
     '</div></div>' +
     '<div class="pipe" style="margin-top:14px"><span><b>01</b>' + T('Recepción', 'Intake') + '</span><span><b>02</b>' + T('Lectura (LLM)', 'Reading (LLM)') + '</span><span><b>03</b>' + T('Controles', 'Checks') + '</span><span><b>04</b>' + T('Conciliación', 'Reconciliation') + '</span><span><b>05</b>' + T('Excepciones', 'Exceptions') + '</span><span><b>06</b>' + T('Resultado', 'Result') + '</span></div>' +
-    '<div class="btnrow" style="margin-top:16px"><button class="btn pri" id="go1">' + T('Procesar el lote →', 'Process the batch →') + '</button></div></div></div>';
+    '<div class="btnrow" style="margin-top:16px"><button class="btn pri" id="go1">' + T('Procesar el lote →', 'Process the batch →') + '</button><button class="btn" id="go2">' + T('Probá con tu constancia', 'Try your own certificate') + '</button></div></div></div>';
   $('#go1').onclick = function () { ir(1, true); };
+  $('#go2').onclick = function () { parar(); ir(STEPS.length - 1, true); };
 };
 
 /* ════ 01 · Recepción ════ */
@@ -435,14 +438,194 @@ RENDER.num = async function (st, tok, animar) {
   if (animar) { for (var k = 0; k <= 20; k++) { $('#n-h').textContent = nfmt(r.ahorroH * k / 20, 0); if (!(await w(45, tok))) return; } }
 };
 
+
+/* log animado */
+function Log(el) { this.el = el; el.innerHTML = ''; this.t0 = Date.now(); }
+Log.prototype.add = function (who, txt, cls) {
+  var s = ((Date.now() - this.t0) / 1000).toFixed(1);
+  this.el.insertAdjacentHTML('beforeend', '<div><span class="t">' + s + 's</span> <span class="' + (cls || '') + '">[' + esc(who) + ']</span> ' + esc(txt) + '</div>');
+  this.el.scrollTop = this.el.scrollHeight;
+};
+
+/* ════ + · Probá con tu constancia ════ */
+var LECTOR_URL = 'https://fedeandino.app.n8n.cloud/webhook/aiq-retenciones-lector';
+var TRY = { campos: null, conf: null, motor: null, padron: null, op: null };
+var EJEMPLO = 'AGENCIA DE RECAUDACIÓN DE LA PROVINCIA DE BUENOS AIRES\nCONSTANCIA DE RETENCIÓN - INGRESOS BRUTOS\nComprobante Nro: 0002-00611905\nFecha de retención: 12/12/2026\nAgente de Retención: Comercializadora del Oeste S.A.\nCUIT: 30-71238857-5\nSujeto Retenido: Distribuidora Pampa Sur S.A.\nCUIT: 30-71845203-8\nBase Imponible: $ 2.240.000,00\nAlícuota: 3,00 %\nImporte Retenido: $ 67.200,00';
+var PDFJS = null;
+async function pdfjs() {
+  if (PDFJS) return PDFJS;
+  var base = new URL('assets/vendor/pdfjs/', location.href).href;
+  PDFJS = await import(base + 'pdf.min.mjs');
+  PDFJS.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+  return PDFJS;
+}
+async function textoDePDF(file, canvas) {
+  var lib = await pdfjs();
+  var doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  var out = [];
+  for (var p = 1; p <= Math.min(doc.numPages, 3); p++) {
+    var pg = await doc.getPage(p);
+    if (p === 1 && canvas) { var vp = pg.getViewport({ scale: 1.3 }); canvas.width = vp.width; canvas.height = vp.height; await pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise; }
+    var tc = await pg.getTextContent(), filas = {};
+    tc.items.forEach(function (it) { if (!it.str) return; var y = Math.round(it.transform[5] / 3) * 3; (filas[y] = filas[y] || []).push({ x: it.transform[4], s: it.str }); });
+    Object.keys(filas).map(Number).sort(function (a, b) { return b - a; }).forEach(function (y) {
+      out.push(filas[y].sort(function (a, b) { return a.x - b.x; }).map(function (i) { return i.s; }).join(' '));
+    });
+  }
+  return out.join('\n');
+}
+function b64(file) { return new Promise(function (ok, ko) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1]); }; r.onerror = ko; r.readAsDataURL(file); }); }
+async function leerConLLM(file, texto) {
+  var body = file ? { nombre: file.name, mime: file.type, b64: await b64(file) } : { texto: texto };
+  var ac = new AbortController(), to = setTimeout(function () { ac.abort(); }, 60000);
+  try {
+    var r = await fetch(LECTOR_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var j = await r.json(); if (!j || !j.campos) throw new Error(T('respuesta sin campos', 'no fields in response'));
+    return j;
+  } finally { clearTimeout(to); }
+}
+var CAMPOS_TRY = [
+  ['agente', 'Agente de retención', 'Withholding agent', 'text'], ['cuitAgente', 'CUIT del agente', 'Agent tax ID', 'text'],
+  ['retenido', 'Sujeto retenido', 'Withheld party', 'text'], ['cuitRetenido', 'CUIT del retenido', 'Withheld tax ID', 'text'],
+  ['impuesto', 'Impuesto', 'Tax', 'imp'], ['jurisdiccion', 'Jurisdicción (IIBB)', 'Province (IIBB)', 'jur'],
+  ['numero', 'Nº de constancia', 'Certificate no.', 'text'], ['fecha', 'Fecha', 'Date', 'date'],
+  ['base', 'Base imponible', 'Taxable base', 'num'], ['alic', 'Alícuota %', 'Rate %', 'pct'], ['importe', 'Importe retenido', 'Amount withheld', 'num']
+];
+function confChip(v) {
+  if (v >= 0.9) return '<span class="chip ok">' + T('leído', 'read') + '</span>';
+  if (v >= 0.65) return '<span class="chip bl">' + T('leído, revisar', 'read, check') + '</span>';
+  if (v > 0) return '<span class="chip wr">' + T('calculado', 'inferred') + '</span>';
+  return '<span class="chip bad">' + T('falta', 'missing') + '</span>';
+}
+RENDER.try = async function (st) {
+  cap('Probá con una constancia propia: se lee en el navegador o con el LLM, y pasa por los mismos controles que el lote.',
+    'Try your own certificate: it is read in the browser or by the LLM, and goes through the same checks as the batch.', '+ · ' + T('Probá la tuya', 'Try your own'));
+  st.innerHTML = '<div class="kicker">' + T('§ + · Probá con tu constancia', '§ + · Try your own certificate') + '</div><h2 class="stitle">' + T('Subí una constancia y mirá cómo la procesa', 'Upload a certificate and see how it is processed') + '</h2>' +
+    '<p class="sdesc">' + T('PDF digital o texto: se lee <b>en tu navegador</b> y no sale de tu computadora. Foto o escaneo: se manda al orquestador, donde la lee un LLM. Lo que se lea, lo podés corregir: los controles se recalculan solos.', 'Digital PDF or text: read <b>in your browser</b>, it never leaves your computer. Photo or scan: sent to the orchestrator, where an LLM reads it. You can fix anything that was read: checks recompute automatically.') + '</p>' +
+    '<div class="grid2" style="margin-top:14px"><div class="cd"><div class="ch k"><span>' + T('Tu constancia', 'Your certificate') + '</span><span id="t-motor"></span></div><div class="cb">' +
+    '<label class="drop" id="t-drop"><input type="file" id="t-file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden><b>' + T('Arrastrá o elegí un archivo', 'Drop or choose a file') + '</b><span class="note">PDF · JPG · PNG</span></label>' +
+    '<div class="motor"><span class="kicker">' + T('Lectura', 'Reading') + '</span>' +
+    '<label><input type="radio" name="t-m" value="auto" checked> ' + T('Automática (navegador; LLM si hace falta)', 'Automatic (browser; LLM if needed)') + '</label>' +
+    '<label><input type="radio" name="t-m" value="local"> ' + T('Solo navegador', 'Browser only') + '</label>' +
+    '<label><input type="radio" name="t-m" value="llm"> ' + T('LLM vía orquestador', 'LLM via orchestrator') + '</label></div>' +
+    '<label class="lbl" for="t-txt">' + T('…o pegá el texto de la constancia', '…or paste the certificate text') + '</label><textarea id="t-txt" style="min-height:120px"></textarea>' +
+    '<div class="btnrow" style="margin-top:8px"><button class="btn pri" id="t-leer">' + T('Leer texto →', 'Read text →') + '</button><button class="btn sm" id="t-ej">' + T('Cargar un ejemplo', 'Load a sample') + '</button><a class="btn sm" href="muestras/" target="_blank" rel="noopener">' + T('PDFs de prueba ↗', 'Sample PDFs ↗') + '</a></div>' +
+    '<div id="t-prev" style="margin-top:12px"></div></div></div>' +
+    '<div class="cd"><div class="ch ac"><span>' + T('Lo que se leyó', 'What was read') + '</span><span id="t-st"></span></div><div class="cb"><div class="log" id="t-log" style="min-height:60px"><span class="t">' + T('Subí un archivo, pegá un texto o cargá el ejemplo.', 'Upload a file, paste text or load the sample.') + '</span></div><div id="t-form"></div></div></div></div>' +
+    '<div class="grid2" style="margin-top:16px" id="t-out"></div>';
+  var L = null;
+  function log(who, txt, cls) { if (!L) L = new Log($('#t-log')); L.add(who, txt, cls); }
+  function radios() { return $('input[name="t-m"]:checked').value; }
+  async function procesar(file, texto) {
+    L = new Log($('#t-log')); $('#t-form').innerHTML = ''; $('#t-out').innerHTML = '';
+    var m = radios(), prev = $('#t-prev'), res = null, t0 = Date.now();
+    try {
+      if (file) {
+        log('ORQ', T('Recibido: ', 'Received: ') + file.name + ' (' + Math.round(file.size / 1024) + ' KB)');
+        if (/pdf/.test(file.type) && m !== 'llm') {
+          prev.innerHTML = '<canvas id="t-cv" style="width:100%;border:1.5px solid var(--mute2)"></canvas>';
+          log(T('NAVEGADOR', 'BROWSER'), T('Leyendo el texto del PDF en tu navegador…', 'Reading the PDF text in your browser…'));
+          var tx = await textoDePDF(file, $('#t-cv'));
+          var r = leerConstanciaTexto(tx);
+          if (!r.vacio) { res = r; TRY.motor = 'local'; log(T('NAVEGADOR', 'BROWSER'), T('Texto encontrado: ', 'Text found: ') + tx.split('\n').length + T(' líneas', ' lines'), 'o'); }
+          else log(T('NAVEGADOR', 'BROWSER'), T('El PDF no tiene texto (es un escaneo).', 'The PDF has no text (it is a scan).'), 'w');
+        } else if (/image/.test(file.type)) {
+          prev.innerHTML = '<img src="' + URL.createObjectURL(file) + '" style="width:100%;border:1.5px solid var(--mute2)">';
+          if (m === 'local') log(T('NAVEGADOR', 'BROWSER'), T('Las fotos las lee el LLM: elegí «Automática» o «LLM vía orquestador».', 'Photos are read by the LLM: choose "Automatic" or "LLM via orchestrator".'), 'w');
+        }
+        if (!res && m !== 'local') {
+          log('LLM', T('Enviando al orquestador: el LLM lee la constancia…', 'Sending to the orchestrator: the LLM reads the certificate…'));
+          res = await leerConLLM(file); TRY.motor = 'llm';
+          log('LLM', T('Lectura terminada', 'Reading done'), 'o');
+        }
+      } else {
+        prev.innerHTML = '';
+        if (m === 'llm') { log('LLM', T('Enviando el texto al orquestador…', 'Sending the text to the orchestrator…')); res = await leerConLLM(null, texto); TRY.motor = 'llm'; }
+        else { log(T('NAVEGADOR', 'BROWSER'), T('Leyendo el texto en tu navegador…', 'Reading the text in your browser…')); res = leerConstanciaTexto(texto); TRY.motor = 'local'; }
+      }
+    } catch (e) {
+      log('ORQ', T('No se pudo leer con el orquestador (', 'Could not read with the orchestrator (') + e.message + ')', 'a');
+    }
+    if (!res) { log('ORQ', T('Sin lectura: completá los campos a mano o probá con otro archivo.', 'No reading: fill in the fields by hand or try another file.'), 'w'); res = leerConstanciaTexto(''); TRY.motor = 'manual'; }
+    TRY.campos = res.campos; TRY.conf = res.confianza || {}; TRY.padron = null; TRY.op = null;
+    $('#t-st').textContent = TRY.motor === 'llm' ? T('LLM vía orquestador', 'LLM via orchestrator') : TRY.motor === 'local' ? T('navegador', 'browser') : T('manual', 'manual');
+    var nf = CAMPOS_TRY.filter(function (f) { return (TRY.conf[f[0]] || 0) >= 0.65; }).length;
+    if (TRY.motor !== 'manual') log('ORQ', nf + ' ' + T('de', 'of') + ' ' + CAMPOS_TRY.length + ' ' + T('campos leídos en ', 'fields read in ') + ((Date.now() - t0) / 1000).toFixed(1) + ' s', 'o');
+    formTry(); evaluarTry();
+  }
+  $('#t-file').onchange = function (e) { var f = e.target.files[0]; if (f) procesar(f); e.target.value = ''; };
+  var dz = $('#t-drop');
+  dz.ondragover = function (e) { e.preventDefault(); dz.classList.add('on'); };
+  dz.ondragleave = function () { dz.classList.remove('on'); };
+  dz.ondrop = function (e) { e.preventDefault(); dz.classList.remove('on'); var f = e.dataTransfer.files[0]; if (f) procesar(f); };
+  $('#t-leer').onclick = function () { var t = $('#t-txt').value; if (t.trim()) procesar(null, t); };
+  $('#t-ej').onclick = function () { $('#t-txt').value = EJEMPLO; procesar(null, EJEMPLO); };
+  if (TRY.campos) { $('#t-st').textContent = TRY.motor || ''; formTry(); evaluarTry(); }
+};
+function formTry() {
+  var c = TRY.campos;
+  $('#t-form').innerHTML = '<div class="tform">' + CAMPOS_TRY.map(function (f) {
+    var k = f[0], v = c[k], inp;
+    if (f[3] === 'imp') inp = '<select data-k="impuesto">' + ['', 'IIBB', 'GAN', 'IVA'].map(function (o) { return '<option value="' + o + '"' + (o === v ? ' selected' : '') + '>' + (o ? T(IMP[o].es, IMP[o].en) : '—') + '</option>'; }).join('') + '</select>';
+    else if (f[3] === 'jur') inp = '<select data-k="jurisdiccion">' + [''].concat(JURIS.map(function (j) { return j[0]; })).map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
+    else if (f[3] === 'pct') inp = '<input type="text" data-k="alic" value="' + (v === '' ? '' : String(Math.round(v * 1e6) / 1e4).replace('.', ',')) + '">';
+    else if (f[3] === 'num') inp = '<input type="text" data-k="' + k + '" value="' + (v === '' ? '' : Number(v).toLocaleString('es-AR', { minimumFractionDigits: 2 })) + '">';
+    else if (f[3] === 'date') inp = '<input type="date" data-k="fecha" value="' + esc(v) + '">';
+    else inp = '<input type="text" data-k="' + k + '" value="' + esc(v) + '">';
+    return '<div class="tf' + (f[3] === 'jur' && c.impuesto !== 'IIBB' ? ' hide' : '') + '"><label>' + T(f[1], f[2]) + ' ' + confChip(k === 'jurisdiccion' && c.impuesto !== 'IIBB' ? 1 : (TRY.conf[k] || 0)) + '</label>' + inp + '</div>';
+  }).join('') + '</div>';
+  $$('#t-form [data-k]').forEach(function (el) {
+    el.oninput = el.onchange = function () {
+      var k = el.dataset.k, v = el.value;
+      if (k === 'base' || k === 'importe') v = lectorNum(v) || '';
+      else if (k === 'alic') v = v === '' ? '' : (lectorNum(v) || 0) / 100;
+      else if (/^cuit/.test(k)) { var d = v.replace(/\D/g, ''); if (d.length === 11) v = d.slice(0, 2) + '-' + d.slice(2, 10) + '-' + d[10]; }
+      TRY.campos[k] = v; TRY.conf[k] = 1;
+      if (k === 'impuesto' || k === 'jurisdiccion') { TRY.padron = null; formTry(); }
+      evaluarTry();
+    };
+  });
+}
+function evaluarTry() {
+  var c = TRY.campos; if (!c) return;
+  c.base = Number(c.base) || 0; c.importe = Number(c.importe) || 0; c.alic = Number(c.alic) || 0;
+  if (TRY.padron == null && c.impuesto === 'IIBB') TRY.padron = PARAM.padronIIBB[c.jurisdiccion] != null ? PARAM.padronIIBB[c.jurisdiccion] : '';
+  var ctl = controlarSuelta(c, CONSTANCIAS.filter(function (x) { return !x.duplicada; }), c.impuesto === 'IIBB' ? TRY.padron : null);
+  var dudosos = CAMPOS_TRY.filter(function (f) { return !(f[0] === 'jurisdiccion' && c.impuesto !== 'IIBB') && (TRY.conf[f[0]] || 0) < PARAM.confianzaMin; });
+  ctl.splice(4, 0, { k: 'conf', ok: !dudosos.length, lv: true, txt: dudosos.length ? T('Campos a confirmar por una persona: ', 'Fields for a person to confirm: ') + dudosos.map(function (f) { return T(f[1], f[2]); }).join(', ') : T('Todos los campos leídos con confianza', 'All fields read with confidence') });
+  if (!TRY.op) { var fact = c.impuesto === 'IVA' ? Math.round(c.base / 0.21 * 1.21) : Math.round(c.base * 1.21); TRY.op = { facturado: fact, otras: 0, transferido: Math.round((fact - c.importe) * 100) / 100 }; }
+  var o = TRY.op, saldo = Math.round((o.facturado - o.transferido - o.otras - c.importe) * 100) / 100;
+  var malos = ctl.filter(function (x) { return !x.ok; });
+  var alic = ctl.filter(function (x) { return x.k === 'alic'; })[0];
+  var draft = alic && !alic.ok && alic.dif > PARAM.tolerancia ? T('Para: ' + (c.agente || 'el agente') + '\nAsunto: Retención ' + (c.jurisdiccion ? 'IIBB ' + c.jurisdiccion : '') + ' · constancia ' + c.numero + '\n\nHola:\n\nEn la constancia ' + c.numero + ' nos retuvieron al ' + pct(c.alic) + ' (' + ars(c.importe) + '). Según el padrón vigente nuestra alícuota es ' + pct(TRY.padron) + ' (' + ars(alic.esperado) + ').\n\n¿Nos confirman la devolución de ' + ars(alic.dif) + ' o su compensación en el próximo pago?\n\nGracias,\nCobranzas',
+    'To: ' + (c.agente || 'the agent') + '\nSubject: Withholding · certificate ' + c.numero + '\n\nHello,\n\nOn certificate ' + c.numero + ' you withheld at ' + pct(c.alic) + ' (' + ars(c.importe) + '). Per the current registry our rate is ' + pct(TRY.padron) + ' (' + ars(alic.esperado) + ').\n\nCould you refund ' + ars(alic.dif) + ' or offset it on your next payment?\n\nThanks,\nCollections') : '';
+  $('#t-out').innerHTML = '<div class="cd"><div class="ch k"><span>' + T('Controles (mismas reglas que el lote)', 'Checks (same rules as the batch)') + '</span><span>' + (ctl.length - malos.length) + '/' + ctl.length + '</span></div><div class="cb">' +
+    (c.impuesto === 'IIBB' ? '<div class="sl"><label>' + T('Alícuota de padrón ', 'Registry rate ') + (c.jurisdiccion || '') + ' %</label><input type="text" id="t-pad" value="' + (TRY.padron === '' ? '' : String(Math.round(TRY.padron * 1e6) / 1e4).replace('.', ',')) + '" style="width:70px"></div>' : '') +
+    ctl.map(function (x) { var cl = x.ok ? 'ok' : x.lv ? 'lv' : 'no'; return '<div class="ctl ' + cl + '"><span class="i">' + (x.ok ? '✓' : x.lv ? '!' : '✗') + '</span><span>' + esc(x.txt) + '</span></div>'; }).join('') + '</div></div>' +
+    '<div class="cd"><div class="ch ' + (malos.length || Math.abs(saldo) > PARAM.tolerancia ? 'ac' : 'k') + '"><span>' + T('Conciliación y resultado', 'Reconciliation and result') + '</span><span>' + (malos.length || Math.abs(saldo) > PARAM.tolerancia ? T('va a excepciones', 'goes to exceptions') : T('lista para cargar', 'ready to load')) + '</span></div><div class="cb">' +
+    '<p class="note">' + T('Datos de la orden de pago de esta retención (editables):', 'Payment order for this withholding (editable):') + '</p>' +
+    '<div class="sl"><label>' + T('Facturado', 'Invoiced') + '</label><input type="text" data-o="facturado" value="' + o.facturado.toLocaleString('es-AR') + '"></div>' +
+    '<div class="sl"><label>' + T('Transferido', 'Paid') + '</label><input type="text" data-o="transferido" value="' + o.transferido.toLocaleString('es-AR') + '"></div>' +
+    '<div class="sl"><label>' + T('Otras retenciones de la OP (con constancia)', 'Other withholdings on the PO (with certificate)') + '</label><input type="text" data-o="otras" value="' + o.otras.toLocaleString('es-AR') + '"></div>' +
+    '<div class="eq" style="margin:8px 0">' + T('Facturado', 'Invoiced') + ' <b>' + ars(o.facturado) + '</b> = ' + T('transferido', 'paid') + ' <b>' + ars(o.transferido) + '</b> + ' + T('esta constancia', 'this certificate') + ' <b>' + ars(c.importe) + '</b>' + (o.otras ? ' + ' + T('otras', 'others') + ' <b>' + ars(o.otras) + '</b>' : '') + '</div>' +
+    '<div class="row"><span class="k">' + T('Saldo', 'Balance') + '</span><span class="v ' + (Math.abs(saldo) > PARAM.tolerancia ? 'acc' : '') + '"><b>' + ars(saldo) + '</b>' + (Math.abs(saldo) > PARAM.tolerancia ? ' · ' + T('falta constancia o hay diferencia', 'missing certificate or difference') : ' · ' + T('cierra', 'balances')) + '</span></div>' +
+    '<div class="row"><span class="k">' + T('Cuenta', 'Account') + '</span><span class="v">' + (PARAM.cuentas[c.impuesto] || '—') + '</span></div>' +
+    '<div class="row"><span class="k">' + T('Crédito fiscal', 'Tax credit') + '</span><span class="v">' + ars(c.importe) + '</span></div>' +
+    (draft ? '<div class="kicker" style="margin-top:10px">' + T('Borrador de reclamo · no se envía sin aprobación', 'Claim draft · nothing is sent without approval') + '</div><div class="mail">' + esc(draft) + '</div>' : '') +
+    '</div></div>';
+  var pad = $('#t-pad'); if (pad) pad.onchange = function () { TRY.padron = pad.value === '' ? '' : (lectorNum(pad.value) || 0) / 100; evaluarTry(); };
+  $$('#t-out [data-o]').forEach(function (el) { el.onchange = function () { TRY.op[el.dataset.o] = lectorNum(el.value) || 0; evaluarTry(); }; });
+}
+
 /* ── recorrido automático ── */
 async function play() {
   if (S.auto) { parar(); return; }
   S.auto = true; document.body.classList.add('auto'); pintarNav();
   // arranca limpio
   S.res = {}; var c = cById('C12'); c.importe = c.leido; c.confianza = 0.62; calcular();
-  var i = S.step === STEPS.length - 1 ? 0 : S.step;
-  for (; i < STEPS.length && S.auto; i++) {
+  var i = S.step >= N_RECORRIDO - 1 ? 0 : S.step;
+  for (; i < N_RECORRIDO && S.auto; i++) {
     var ok = await ir(i, true);
     if (!ok || !S.auto) return;
     var tok = TOK; if (!(await w(STEPS[i].hold, tok)) || !S.auto) return;

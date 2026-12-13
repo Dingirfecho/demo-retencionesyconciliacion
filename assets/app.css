@@ -244,3 +244,14 @@ table.tight td{padding:4px 10px}
 .doc .sello{bottom:10px}
 tbody tr{scroll-margin-bottom:100px}
 .tw td[style*="right"]{white-space:nowrap}
+/* probá la tuya */
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed var(--ink);background:#FBFAF6;padding:22px;cursor:pointer;text-align:center}
+.drop:hover,.drop.on{border-color:var(--accent);background:#FFF3EC}
+.tform{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:10px}
+@media(max-width:600px){.tform{grid-template-columns:1fr}}
+.tf label{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink2);margin:6px 0 3px}
+.tf label .chip{font-size:9px;padding:0 5px}
+.sl input[type=text]{padding:5px 8px}
+#t-prev canvas,#t-prev img{display:block;max-height:420px;object-fit:contain;object-position:top;background:#fff}
+#t-prev{max-height:420px;overflow:hidden}
+#t-out .sl{grid-template-columns:1fr 170px}

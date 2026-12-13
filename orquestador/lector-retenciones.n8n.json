@@ -1,0 +1,147 @@
+{
+  "name": "AI-Q · Lector de constancias de retención (demo)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiq-retenciones-lector",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*",
+          "rawBody": false
+        }
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aiq-retenciones-lector"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body || $json;\nconst parts = [{ text: \"Sos un lector de constancias de retención argentinas (Ingresos Brutos, Ganancias, IVA). Leé el documento y devolvé SOLO un JSON con esta forma: {\\\"campos\\\":{\\\"agente\\\":\\\"\\\",\\\"cuitAgente\\\":\\\"30-12345678-9\\\",\\\"retenido\\\":\\\"\\\",\\\"cuitRetenido\\\":\\\"\\\",\\\"impuesto\\\":\\\"IIBB|GAN|IVA\\\",\\\"jurisdiccion\\\":\\\"\\\",\\\"numero\\\":\\\"\\\",\\\"fecha\\\":\\\"AAAA-MM-DD\\\",\\\"base\\\":0,\\\"alic\\\":0.0175,\\\"importe\\\":0},\\\"confianza\\\":{\\\"agente\\\":0.0,...mismo conjunto de claves, de 0 a 1}}. Reglas: importes como número sin separadores de miles; alic como fracción (1,75% = 0.0175); jurisdiccion solo para IIBB, con el nombre de la provincia o CABA; si un campo no se ve o no se lee con seguridad, dejalo vacío o en 0 y bajá su confianza. No calcules ni inventes valores: solo transcribí lo que se ve.\" }];\nif (b.b64) parts.push({ inline_data: { mime_type: b.mime || 'application/pdf', data: b.b64 } });\nelse parts.push({ text: 'Texto de la constancia:\\n' + (b.texto || '') });\nreturn [{ json: { req: { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } } } }];"
+      },
+      "name": "Armar pedido al LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.req) }}",
+        "options": {
+          "timeout": 55000
+        }
+      },
+      "name": "LLM lee la constancia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = (($json.candidates || [])[0]?.content?.parts || []).map(p => p.text || '').join('');\nlet r; try { r = JSON.parse(t.replace(/^```json|```$/g, '').trim()); } catch (e) { r = { campos: {}, confianza: {} }; }\nconst k = ['agente','cuitAgente','retenido','cuitRetenido','impuesto','jurisdiccion','numero','fecha','base','alic','importe'];\nconst campos = {}, confianza = {};\nfor (const x of k) { campos[x] = r.campos?.[x] ?? ''; confianza[x] = Number(r.confianza?.[x] ?? (campos[x] === '' ? 0 : 0.9)); }\nfor (const x of ['base','importe','alic']) campos[x] = campos[x] === '' ? '' : Number(String(campos[x]).replace(',', '.')) || 0;\nif (campos.alic > 1) campos.alic = campos.alic / 100;\nreturn [{ json: { campos, confianza, motor: 'llm' } }];"
+      },
+      "name": "Normalizar campos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Armar pedido al LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar pedido al LLM": {
+      "main": [
+        [
+          {
+            "node": "LLM lee la constancia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM lee la constancia": {
+      "main": [
+        [
+          {
+            "node": "Normalizar campos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar campos": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
