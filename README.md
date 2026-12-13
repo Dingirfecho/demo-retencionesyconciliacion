@@ -1,6 +1,6 @@
 # Demo interactiva · Retenciones + Conciliación · AI-Q
 
-**Abrir:** https://dingirfecho.github.io/demo-retencionesyconciliacion/ (una vez activado GitHub Pages) o `index.html` directo en el navegador.
+**Abrir:** https://retenciones.ai-q.fit/ (GitHub Pages con dominio propio; el link viejo de github.io redirige ahí) o `index.html` directo en el navegador.
 
 Demo de la solución 02 del catálogo de AI-Q: constancias de retención (IIBB, Ganancias, IVA) que llegan por mail o a una carpeta compartida, leídas por un LLM, controladas con reglas fijas y conciliadas contra las órdenes de pago de los clientes. Una persona aprueba solo las excepciones.
 
