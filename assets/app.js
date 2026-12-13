@@ -513,12 +513,12 @@ RENDER.try = async function (st) {
     '<div class="btnrow" style="margin-top:8px"><button class="btn pri" id="t-leer">' + T('Leer texto →', 'Read text →') + '</button><button class="btn sm" id="t-ej">' + T('Cargar un ejemplo', 'Load a sample') + '</button><a class="btn sm" href="muestras/" target="_blank" rel="noopener">' + T('PDFs de prueba ↗', 'Sample PDFs ↗') + '</a></div>' +
     '<div id="t-prev" style="margin-top:12px"></div></div></div>' +
     '<div class="cd"><div class="ch ac"><span>' + T('Lo que se leyó', 'What was read') + '</span><span id="t-st"></span></div><div class="cb"><div class="log" id="t-log" style="min-height:60px"><span class="t">' + T('Subí un archivo, pegá un texto o cargá el ejemplo.', 'Upload a file, paste text or load the sample.') + '</span></div><div id="t-form"></div></div></div></div>' +
-    '<div class="grid2" style="margin-top:16px" id="t-out"></div>';
+    '<div class="grid2" style="margin-top:16px" id="t-out"></div><div id="t-sys"></div>';
   var L = null;
   function log(who, txt, cls) { if (!L) L = new Log($('#t-log')); L.add(who, txt, cls); }
   function radios() { return $('input[name="t-m"]:checked').value; }
   async function procesar(file, texto) {
-    L = new Log($('#t-log')); $('#t-form').innerHTML = ''; $('#t-out').innerHTML = '';
+    L = new Log($('#t-log')); $('#t-form').innerHTML = ''; $('#t-out').innerHTML = ''; $('#t-sys').innerHTML = '';
     var m = radios(), prev = $('#t-prev'), res = null, t0 = Date.now();
     try {
       if (file) {
@@ -549,6 +549,7 @@ RENDER.try = async function (st) {
     }
     if (!res) { log('ORQ', T('Sin lectura: completá los campos a mano o probá con otro archivo.', 'No reading: fill in the fields by hand or try another file.'), 'w'); res = leerConstanciaTexto(''); TRY.motor = 'manual'; }
     TRY.campos = res.campos; TRY.conf = res.confianza || {}; TRY.padron = null; TRY.op = null;
+    sanearLectura(TRY.campos, TRY.conf).forEach(function (n) { log(T('REGLA', 'RULE'), T('Control de coherencia: ', 'Consistency check: ') + n, 'w'); });
     $('#t-st').textContent = TRY.motor === 'llm' ? T('LLM vía orquestador', 'LLM via orchestrator') : TRY.motor === 'local' ? T('navegador', 'browser') : T('manual', 'manual');
     var nf = CAMPOS_TRY.filter(function (f) { return (TRY.conf[f[0]] || 0) >= 0.65; }).length;
     if (TRY.motor !== 'manual') log('ORQ', nf + ' ' + T('de', 'of') + ' ' + CAMPOS_TRY.length + ' ' + T('campos leídos en ', 'fields read in ') + ((Date.now() - t0) / 1000).toFixed(1) + ' s', 'o');
@@ -590,8 +591,9 @@ function formTry() {
 function evaluarTry() {
   var c = TRY.campos; if (!c) return;
   c.base = Number(c.base) || 0; c.importe = Number(c.importe) || 0; c.alic = Number(c.alic) || 0;
-  if (TRY.padron == null && c.impuesto === 'IIBB') TRY.padron = PARAM.padronIIBB[c.jurisdiccion] != null ? PARAM.padronIIBB[c.jurisdiccion] : '';
-  var ctl = controlarSuelta(c, CONSTANCIAS.filter(function (x) { return !x.duplicada; }), c.impuesto === 'IIBB' ? TRY.padron : null);
+  var REF = alicReferencia(c);
+  if (TRY.padron == null && REF) { TRY.padron = REF.alic; TRY.padronOrigen = REF.origen; }
+  var ctl = controlarSuelta(c, CONSTANCIAS.filter(function (x) { return !x.duplicada; }), REF ? TRY.padron : null, TRY.padronOrigen);
   var dudosos = CAMPOS_TRY.filter(function (f) { return !(f[0] === 'jurisdiccion' && c.impuesto !== 'IIBB') && (TRY.conf[f[0]] || 0) < PARAM.confianzaMin; });
   ctl.splice(4, 0, { k: 'conf', ok: !dudosos.length, lv: true, txt: dudosos.length ? T('Campos a confirmar por una persona: ', 'Fields for a person to confirm: ') + dudosos.map(function (f) { return T(f[1], f[2]); }).join(', ') : T('Todos los campos leídos con confianza', 'All fields read with confidence') });
   if (!TRY.op) { var fact = c.impuesto === 'IVA' ? Math.round(c.base / 0.21 * 1.21) : Math.round(c.base * 1.21); TRY.op = { facturado: fact, otras: 0, transferido: Math.round((fact - c.importe) * 100) / 100 }; }
@@ -601,7 +603,7 @@ function evaluarTry() {
   var draft = alic && !alic.ok && alic.dif > PARAM.tolerancia ? T('Para: ' + (c.agente || 'el agente') + '\nAsunto: Retención ' + (c.jurisdiccion ? 'IIBB ' + c.jurisdiccion : '') + ' · constancia ' + c.numero + '\n\nHola:\n\nEn la constancia ' + c.numero + ' nos retuvieron al ' + pct(c.alic) + ' (' + ars(c.importe) + '). Según el padrón vigente nuestra alícuota es ' + pct(TRY.padron) + ' (' + ars(alic.esperado) + ').\n\n¿Nos confirman la devolución de ' + ars(alic.dif) + ' o su compensación en el próximo pago?\n\nGracias,\nCobranzas',
     'To: ' + (c.agente || 'the agent') + '\nSubject: Withholding · certificate ' + c.numero + '\n\nHello,\n\nOn certificate ' + c.numero + ' you withheld at ' + pct(c.alic) + ' (' + ars(c.importe) + '). Per the current registry our rate is ' + pct(TRY.padron) + ' (' + ars(alic.esperado) + ').\n\nCould you refund ' + ars(alic.dif) + ' or offset it on your next payment?\n\nThanks,\nCollections') : '';
   $('#t-out').innerHTML = '<div class="cd"><div class="ch k"><span>' + T('Controles (mismas reglas que el lote)', 'Checks (same rules as the batch)') + '</span><span>' + (ctl.length - malos.length) + '/' + ctl.length + '</span></div><div class="cb">' +
-    (c.impuesto === 'IIBB' ? '<div class="sl"><label>' + T('Alícuota de padrón ', 'Registry rate ') + (c.jurisdiccion || '') + ' %</label><input type="text" id="t-pad" value="' + (TRY.padron === '' ? '' : String(Math.round(TRY.padron * 1e6) / 1e4).replace('.', ',')) + '" style="width:70px"></div>' : '') +
+    (REF ? '<div class="sl"><label>' + (c.impuesto === 'GAN' ? T('Alícuota del régimen de Ganancias', 'Income-tax regime rate') : T('Alícuota de referencia ', 'Reference rate ') + (c.jurisdiccion || '')) + ' % <span class="muted">(' + esc(TRY.padronOrigen || '') + T(', editable', ', editable') + ')</span></label><input type="text" id="t-pad" value="' + (TRY.padron === '' ? '' : String(Math.round(TRY.padron * 1e6) / 1e4).replace('.', ',')) + '" style="width:70px"></div>' : '') +
     ctl.map(function (x) { var cl = x.ok ? 'ok' : x.lv ? 'lv' : 'no'; return '<div class="ctl ' + cl + '"><span class="i">' + (x.ok ? '✓' : x.lv ? '!' : '✗') + '</span><span>' + esc(x.txt) + '</span></div>'; }).join('') + '</div></div>' +
     '<div class="cd"><div class="ch ' + (malos.length || Math.abs(saldo) > PARAM.tolerancia ? 'ac' : 'k') + '"><span>' + T('Conciliación y resultado', 'Reconciliation and result') + '</span><span>' + (malos.length || Math.abs(saldo) > PARAM.tolerancia ? T('va a excepciones', 'goes to exceptions') : T('lista para cargar', 'ready to load')) + '</span></div><div class="cb">' +
     '<p class="note">' + T('Datos de la orden de pago de esta retención (editables):', 'Payment order for this withholding (editable):') + '</p>' +
@@ -614,8 +616,72 @@ function evaluarTry() {
     '<div class="row"><span class="k">' + T('Crédito fiscal', 'Tax credit') + '</span><span class="v">' + ars(c.importe) + '</span></div>' +
     (draft ? '<div class="kicker" style="margin-top:10px">' + T('Borrador de reclamo · no se envía sin aprobación', 'Claim draft · nothing is sent without approval') + '</div><div class="mail">' + esc(draft) + '</div>' : '') +
     '</div></div>';
-  var pad = $('#t-pad'); if (pad) pad.onchange = function () { TRY.padron = pad.value === '' ? '' : (lectorNum(pad.value) || 0) / 100; evaluarTry(); };
+  var pad = $('#t-pad'); if (pad) pad.onchange = function () { TRY.padron = pad.value === '' ? '' : (lectorNum(pad.value) || 0) / 100; TRY.padronOrigen = T('cargada a mano', 'entered by hand'); evaluarTry(); };
   $$('#t-out [data-o]').forEach(function (el) { el.onchange = function () { TRY.op[el.dataset.o] = lectorNum(el.value) || 0; evaluarTry(); }; });
+  sistemasTry(c, !(malos.length || Math.abs(saldo) > PARAM.tolerancia), saldo);
+}
+
+
+/* ── Cómo queda en tus sistemas (vista simulada) ── */
+TRY.vista = 'sap';
+TRY.hist = [];
+try { TRY.hist = JSON.parse(sessionStorage.getItem('aiq_ret_hist') || '[]'); } catch (e) {}
+function cuentaSAP(c) { return { IIBB: '1140301', GAN: '1140101', IVA: '1140201' }[c.impuesto] || '1140900'; }
+function sistemasTry(c, ok, saldo) {
+  var el = $('#t-sys'); if (!el) return;
+  var est = ok ? T('Conciliada', 'Reconciled') : T('En excepción', 'Exception');
+  var hoy = new Date().toISOString().slice(0, 10).split('-').reverse().join('.');
+  var fdoc = (c.fecha || '').split('-').reverse().join('.');
+  var desc = (c.impuesto === 'GAN' ? 'Ret. Ganancias' : c.impuesto === 'IVA' ? 'Ret. IVA' : 'Ret. IIBB ' + (c.jurisdiccion || '')) + ' ' + (c.numero || '');
+  var cli = 'C' + String(c.cuitAgente || '').replace(/\D/g, '').slice(2, 10);
+  var nfm = function (n) { return Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var tabs = [['sap', T('ERP · asiento (estilo SAP)', 'ERP · journal entry (SAP-style)')], ['crm', T('CRM · ficha del cliente (estilo Salesforce)', 'CRM · customer record (Salesforce-style)')], ['dash', T('Tablero de retenciones', 'Withholdings dashboard')]];
+  var html = '<div class="sub">' + T('Cómo queda en tus sistemas', 'How it lands in your systems') + '</div>' +
+    '<div class="stabs" id="t-vt">' + tabs.map(function (t) { return '<button class="stab' + (TRY.vista === t[0] ? ' on' : '') + '" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  if (TRY.vista === 'sap') {
+    html += '<div class="erp"><div class="erp-t"><span>' + T('Contabilizar documento: vista de resumen', 'Post document: overview') + '</span><span>' + (ok ? T('Listo para contabilizar', 'Ready to post') : T('Retenido: espera aprobación', 'Held: awaiting approval')) + '</span></div>' +
+      '<div class="erp-h">' +
+      [[T('Sociedad', 'Company code'), '1000'], [T('Clase de documento', 'Document type'), 'DZ'], [T('Fecha documento', 'Document date'), fdoc], [T('Fecha contable', 'Posting date'), hoy], [T('Referencia', 'Reference'), c.numero || ''], [T('Texto cabecera', 'Header text'), desc.slice(0, 25)], [T('Moneda', 'Currency'), 'ARS']].map(function (f) { return '<div><label>' + f[0] + '</label><span>' + esc(f[1]) + '</span></div>'; }).join('') +
+      '</div><table class="erp-g"><thead><tr><th>Pos</th><th>CT</th><th>' + T('Cuenta', 'Account') + '</th><th>' + T('Denominación', 'Description') + '</th><th style="text-align:right">' + T('Importe', 'Amount') + '</th><th>' + T('Asignación', 'Assignment') + '</th></tr></thead><tbody>' +
+      '<tr><td>001</td><td>40</td><td>' + cuentaSAP(c) + '</td><td>' + esc((PARAM.cuentas[c.impuesto] || '').replace(/^[\d.]+ /, '') + (c.jurisdiccion ? ' ' + c.jurisdiccion : '')) + '</td><td style="text-align:right">' + nfm(c.importe) + '</td><td>' + esc(c.numero || '') + '</td></tr>' +
+      '<tr><td>002</td><td>15</td><td>' + cli + '</td><td>' + esc(c.agente || '') + '</td><td style="text-align:right">' + nfm(c.importe) + '-</td><td>' + esc(c.numero || '') + '</td></tr>' +
+      '</tbody></table><div class="erp-f"><span>' + T('Debe', 'Debit') + ' ' + nfm(c.importe) + ' · ' + T('Haber', 'Credit') + ' ' + nfm(c.importe) + ' · ' + T('Saldo', 'Balance') + ' 0,00</span><span class="' + (ok ? 'okc' : 'wrc') + '">' + (ok ? '● ' + T('Se contabiliza al aprobar el lote', 'Posts when the batch is approved') : '● ' + T('No se contabiliza: está en excepciones', 'Not posted: it is in exceptions')) + '</span></div></div>' +
+      '<p class="note" style="margin-top:6px">' + T('Vista simulada. En el cliente se carga por BAPI, IDoc o archivo de carga masiva, con la sociedad, cuentas y clase de documento que use. CT 40 = debe a cuenta de mayor, CT 15 = haber al cliente (compensa la partida abierta).', 'Simulated view. At the client it loads via BAPI, IDoc or a bulk upload file, with its own company code, accounts and document type. PK 40 = G/L debit, PK 15 = customer credit (clears the open item).') + '</p>';
+  } else if (TRY.vista === 'crm') {
+    var regs = [{ n: c.numero, i: c.impuesto + (c.jurisdiccion ? ' ' + c.jurisdiccion : ''), f: fdoc, m: c.importe, e: est, nuevo: 1 }].concat(TRY.hist.filter(function (h) { return h.cuitAgente === c.cuitAgente && h.numero !== c.numero; }).map(function (h) { return { n: h.numero, i: h.impuesto + (h.jurisdiccion ? ' ' + h.jurisdiccion : ''), f: (h.fecha || '').split('-').reverse().join('.'), m: h.importe, e: h.estado }; }));
+    html += '<div class="crm"><div class="crm-h"><div class="crm-ic">🏢</div><div><div class="crm-k">' + T('Cuenta', 'Account') + '</div><div class="crm-n">' + esc(c.agente || T('(sin nombre)', '(no name)')) + '</div></div></div>' +
+      '<div class="crm-hl">' + [['CUIT', c.cuitAgente], [T('Tipo', 'Type'), T('Cliente · agente de retención', 'Customer · withholding agent')], [T('Retenciones del mes', 'Withholdings this month'), ars(regs.reduce(function (s, r) { return s + (Number(r.m) || 0); }, 0))], [T('Excepciones abiertas', 'Open exceptions'), regs.filter(function (r) { return /excep/i.test(r.e); }).length]].map(function (f) { return '<div><label>' + f[0] + '</label><span>' + esc(f[1]) + '</span></div>'; }).join('') + '</div>' +
+      '<div class="crm-rl"><div class="crm-rt">' + T('Retenciones', 'Withholdings') + ' (' + regs.length + ')</div><table><thead><tr><th>' + T('Constancia', 'Certificate') + '</th><th>' + T('Impuesto', 'Tax') + '</th><th>' + T('Fecha', 'Date') + '</th><th style="text-align:right">' + T('Importe', 'Amount') + '</th><th>' + T('Estado', 'Status') + '</th></tr></thead><tbody>' +
+      regs.map(function (r) { return '<tr' + (r.nuevo ? ' class="new"' : '') + '><td><a>' + esc(r.n || '—') + '</a></td><td>' + esc(r.i) + '</td><td>' + esc(r.f) + '</td><td style="text-align:right">' + ars(r.m) + '</td><td>' + esc(r.e) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="crm-act"><b>' + T('Actividad', 'Activity') + '</b> · ' + (ok ? T('AI-Q registró la retención y la concilió con la orden de pago.', 'AI-Q logged the withholding and matched it to the payment order.') : T('AI-Q abrió una tarea para Cobranzas: revisar la constancia antes de cargarla.', 'AI-Q opened a task for Collections: review the certificate before loading it.')) + '</div></div>' +
+      '<p class="note" style="margin-top:6px">' + T('Vista simulada. En el CRM queda como objeto «Retención» relacionado a la cuenta del cliente, para que comercial vea qué le retienen y qué está en reclamo.', 'Simulated view. In the CRM it becomes a "Withholding" object related to the customer account, so sales sees what is withheld and what is being claimed.') + '</p>';
+  } else {
+    var R = resumenLote(CONSTANCIAS), por = {};
+    R.lineas.forEach(function (l) { var k = l.impuesto === 'IIBB' ? 'IIBB ' + l.jurisdiccion : l.impuesto === 'GAN' ? T('Ganancias', 'Income tax') : T('IVA', 'VAT'); por[k] = (por[k] || 0) + l.importe; });
+    var todas = TRY.hist.filter(function (h) { return h.numero !== c.numero; }).concat([{ impuesto: c.impuesto, jurisdiccion: c.jurisdiccion, importe: c.importe, estado: est, nuevo: 1 }]);
+    var extra = {};
+    todas.forEach(function (h) { var k = h.impuesto === 'IIBB' ? 'IIBB ' + (h.jurisdiccion || '?') : h.impuesto === 'GAN' ? T('Ganancias', 'Income tax') : T('IVA', 'VAT'); extra[k] = (extra[k] || 0) + (Number(h.importe) || 0); });
+    var keys = Object.keys(Object.assign({}, por, extra)).sort(function (a, b) { return ((por[b] || 0) + (extra[b] || 0)) - ((por[a] || 0) + (extra[a] || 0)); });
+    var max = Math.max.apply(null, keys.map(function (k) { return (por[k] || 0) + (extra[k] || 0); })) || 1;
+    var totExtra = todas.reduce(function (s, h) { return s + (Number(h.importe) || 0); }, 0);
+    var excAb = EXC_INI.filter(function (e) { return !S.res[e.op]; }).length + todas.filter(function (h) { return /excep/i.test(h.estado); }).length;
+    html += '<div class="kpis"><div class="kpi"><div class="l">' + T('Crédito fiscal del mes', 'Tax credit this month') + '</div><div class="v acc">' + ars(R.total + totExtra) + '</div><div class="s">' + T('lote + tus pruebas', 'batch + your tests') + '</div></div>' +
+      '<div class="kpi"><div class="l">' + T('Constancias', 'Certificates') + '</div><div class="v">' + (CONSTANCIAS.filter(function (x) { return !x.duplicada; }).length + todas.length) + '</div><div class="s">' + todas.length + ' ' + T('cargadas por vos', 'uploaded by you') + '</div></div>' +
+      '<div class="kpi"><div class="l">' + T('Excepciones abiertas', 'Open exceptions') + '</div><div class="v">' + excAb + '</div><div class="s">' + T('esperan a una persona', 'waiting for a person') + '</div></div>' +
+      '<div class="kpi"><div class="l">' + T('Última constancia', 'Latest certificate') + '</div><div class="v" style="font-size:18px">' + esc(est) + '</div><div class="s">' + esc((c.agente || '').slice(0, 34)) + '</div></div></div>' +
+      '<div class="cd"><div class="ch k"><span>' + T('Crédito fiscal por impuesto y jurisdicción', 'Tax credit by tax and province') + '</span><span><span class="chip ac" style="background:none">■</span> ' + T('tus pruebas', 'your tests') + '</span></div><div class="cb bars">' +
+      keys.map(function (k) { var a = por[k] || 0, b = extra[k] || 0; return '<div class="b"><span>' + esc(k) + '</span><span class="x" style="display:flex"><i class="ba" style="width:' + (a / max * 100) + '%"></i><i class="bb" style="width:' + (b / max * 100) + '%"></i></span><span class="r">' + ars(a + b) + '</span></div>'; }).join('') + '</div></div>';
+  }
+  html += '<div class="btnrow" style="margin-top:10px"><button class="btn sm" id="t-add">' + T('＋ Guardar esta constancia en el tablero de la sesión', '＋ Save this certificate to the session dashboard') + '</button>' + (TRY.hist.length ? '<button class="btn sm" id="t-clr">' + T('Vaciar mis pruebas', 'Clear my tests') + ' (' + TRY.hist.length + ')</button>' : '') + '</div>';
+  el.innerHTML = html;
+  $$('#t-vt .stab').forEach(function (b) { b.onclick = function () { TRY.vista = b.dataset.v; sistemasTry(c, ok, saldo); }; });
+  $('#t-add').onclick = function () {
+    TRY.hist = TRY.hist.filter(function (h) { return !(h.numero === c.numero && h.cuitAgente === c.cuitAgente); });
+    TRY.hist.push({ agente: c.agente, cuitAgente: c.cuitAgente, numero: c.numero, impuesto: c.impuesto, jurisdiccion: c.jurisdiccion, fecha: c.fecha, importe: c.importe, estado: est });
+    try { sessionStorage.setItem('aiq_ret_hist', JSON.stringify(TRY.hist)); } catch (e) {}
+    TRY.vista = 'dash'; sistemasTry(c, ok, saldo);
+  };
+  var clr = $('#t-clr'); if (clr) clr.onclick = function () { TRY.hist = []; try { sessionStorage.removeItem('aiq_ret_hist'); } catch (e) {} sistemasTry(c, ok, saldo); };
 }
 
 /* ── recorrido automático ── */

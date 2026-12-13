@@ -15,6 +15,14 @@ var PARAM = {
   padronIIBB: {              // alícuota que nos corresponde según padrón de cada jurisdicción (ejemplo)
     'Buenos Aires': 0.0175, 'CABA': 0.015, 'Córdoba': 0.03, 'Santa Fe': 0.02
   },
+  // Alícuota básica de referencia de retención IIBB por jurisdicción (ejemplo editable; se reemplaza por el padrón de cada cliente)
+  alicBaseIIBB: {
+    'Buenos Aires': 0.0175, 'CABA': 0.015, 'Córdoba': 0.03, 'Santa Fe': 0.02, 'Mendoza': 0.025, 'Tucumán': 0.025,
+    'Entre Ríos': 0.0225, 'Salta': 0.026, 'Neuquén': 0.02, 'Misiones': 0.0331, 'Chubut': 0.02, 'Corrientes': 0.0225,
+    'San Juan': 0.02, 'Río Negro': 0.02, 'Jujuy': 0.02, 'La Pampa': 0.02, 'San Luis': 0.02, 'Santiago del Estero': 0.02,
+    'Chaco': 0.025, 'Formosa': 0.02, 'Catamarca': 0.02, 'La Rioja': 0.02, 'Santa Cruz': 0.02, 'Tierra del Fuego': 0.02,
+    _general: 0.02
+  },
   ganancias: {               // régimen de retención de Ganancias (ejemplo, por pago)
     bienes: { alic: 0.02, minimo: 224000, nombre: 'Bienes de cambio' },
     servicios: { alic: 0.02, minimo: 67170, nombre: 'Locaciones y servicios' }
@@ -28,6 +36,16 @@ var PARAM = {
 };
 
 function redondear(n) { return Math.round(n * 100) / 100; }
+
+/* Alícuota de referencia para una constancia suelta: padrón del cliente, si no la básica de la jurisdicción */
+function alicReferencia(c) {
+  if (c.impuesto === 'IIBB') {
+    if (PARAM.padronIIBB[c.jurisdiccion] != null) return { alic: PARAM.padronIIBB[c.jurisdiccion], origen: 'padrón' };
+    return { alic: PARAM.alicBaseIIBB[c.jurisdiccion] != null ? PARAM.alicBaseIIBB[c.jurisdiccion] : PARAM.alicBaseIIBB._general, origen: 'básica de referencia' };
+  }
+  if (c.impuesto === 'GAN') return { alic: PARAM.ganancias.bienes.alic, origen: 'régimen general' };
+  return null;
+}
 
 /* CUIT: dígito verificador módulo 11 */
 function cuitValido(cuit) {
@@ -133,4 +151,4 @@ function elNumero(p) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { PARAM: PARAM, cuitValido: cuitValido, retencionEsperada: retencionEsperada, controlarConstancia: controlarConstancia, conciliarOP: conciliarOP, resumenLote: resumenLote, elNumero: elNumero };
+if (typeof module !== 'undefined') module.exports = { PARAM: PARAM, alicReferencia: alicReferencia, cuitValido: cuitValido, retencionEsperada: retencionEsperada, controlarConstancia: controlarConstancia, conciliarOP: conciliarOP, resumenLote: resumenLote, elNumero: elNumero };

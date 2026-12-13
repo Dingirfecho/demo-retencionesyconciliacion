@@ -122,7 +122,7 @@ function leerConstanciaTexto(texto) {
 }
 
 /* Controles de una constancia suelta (no pertenece al lote): mismas reglas, sin OP */
-function controlarSuelta(c, lote, padronAlic) {
+function controlarSuelta(c, lote, padronAlic, origenRef) {
   var out = [];
   var dup = lote.filter(function (x) { return x.cuitAgente === c.cuitAgente && x.numero === c.numero; })[0];
   out.push({ k: 'dup', ok: !dup, txt: dup ? 'Duplicada: ya está en el lote (' + dup.id + ')' : 'Única en el lote' });
@@ -134,17 +134,32 @@ function controlarSuelta(c, lote, padronAlic) {
   var difC = calc == null ? null : Math.round((c.importe - calc) * 100) / 100;
   out.push({ k: 'cuenta', ok: calc != null && Math.abs(difC) <= Math.max(PARAM.tolerancia, c.importe * 0.001), lv: true,
     txt: calc == null ? 'No se puede recalcular: falta base o alícuota' : 'Base × alícuota = ' + calc.toLocaleString('es-AR', { minimumFractionDigits: 2 }) + (Math.abs(difC) <= Math.max(PARAM.tolerancia, c.importe * 0.001) ? ' (coincide)' : ' (diferencia ' + difC.toLocaleString('es-AR', { minimumFractionDigits: 2 }) + ')'), dif: difC });
-  if (c.impuesto === 'IIBB') {
-    var pa = padronAlic;
-    if (pa == null || pa === '') out.push({ k: 'alic', ok: false, lv: true, txt: 'Sin alícuota de padrón cargada para ' + (c.jurisdiccion || 'la jurisdicción') });
+  if (c.impuesto === 'IIBB' || c.impuesto === 'GAN') {
+    var pa = padronAlic, nomRef = c.impuesto === 'GAN' ? 'Régimen' : (origenRef === 'padrón' ? 'Padrón' : 'Alícuota de referencia');
+    if (pa == null || pa === '') out.push({ k: 'alic', ok: false, lv: true, txt: 'Sin alícuota de referencia para ' + (c.jurisdiccion || 'la jurisdicción') });
     else {
       var esp = Math.round(c.base * pa * 100) / 100, d = Math.round((c.importe - esp) * 100) / 100;
       out.push({ k: 'alic', ok: Math.abs(d) <= PARAM.tolerancia, lv: true, esperado: esp, dif: d,
-        txt: Math.abs(d) <= PARAM.tolerancia ? 'Alícuota igual a la del padrón (' + (pa * 100).toFixed(2) + '%)' : 'Padrón ' + (pa * 100).toFixed(2) + '% → correspondía ' + esp.toLocaleString('es-AR', { minimumFractionDigits: 2 }) + ' (' + (d > 0 ? 'retenido de más ' : 'retenido de menos ') + Math.abs(d).toLocaleString('es-AR', { minimumFractionDigits: 2 }) + ')' });
+        txt: Math.abs(d) <= PARAM.tolerancia ? 'Alícuota igual a la de referencia (' + nomRef.toLowerCase() + ' ' + (pa * 100).toFixed(2) + '%)' : nomRef + ' ' + (pa * 100).toFixed(2) + '% → correspondía ' + esp.toLocaleString('es-AR', { minimumFractionDigits: 2 }) + ' (' + (d > 0 ? 'retenido de más ' : 'retenido de menos ') + Math.abs(d).toLocaleString('es-AR', { minimumFractionDigits: 2 }) + ')' });
     }
   }
   out.push({ k: 'cta', ok: !!PARAM.cuentas[c.impuesto], txt: 'Cuenta: ' + (PARAM.cuentas[c.impuesto] || 'falta el impuesto') });
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { leerConstanciaTexto: leerConstanciaTexto, lectorNum: lectorNum, controlarSuelta: controlarSuelta };
+/* Control de coherencia de lo leído: el importe retenido nunca puede parecerse a la base.
+ * Si el lector (local o LLM) tomó la base como importe, se recalcula base × alícuota y se marca para confirmar. */
+function sanearLectura(c, conf) {
+  var notas = [];
+  var b = Number(c.base) || 0, i = Number(c.importe) || 0, a = Number(c.alic) || 0;
+  if (a > 0.2) { c.alic = a = a / 100; notas.push('alícuota leída como porcentaje entero: se pasó a fracción'); conf.alic = Math.min(conf.alic || 1, 0.6); }
+  if (b > 0 && i > 0 && a > 0 && i > b * 0.25) {
+    var nuevo = Math.round(b * a * 100) / 100;
+    if (Math.abs(i - b) / b < 0.05 || i > b) { c.base = Math.max(b, i); nuevo = Math.round(c.base * a * 100) / 100; }
+    notas.push('el importe leído (' + i.toLocaleString('es-AR', { minimumFractionDigits: 2 }) + ') se parece a la base: se usa base × alícuota = ' + nuevo.toLocaleString('es-AR', { minimumFractionDigits: 2 }));
+    c.importe = nuevo; conf.importe = 0.6;
+  } else if (!b && i > 0 && a > 0) { c.base = Math.round(i / a * 100) / 100; conf.base = 0.6; }
+  return notas;
+}
+
+if (typeof module !== 'undefined') module.exports = { sanearLectura: sanearLectura, leerConstanciaTexto: leerConstanciaTexto, lectorNum: lectorNum, controlarSuelta: controlarSuelta };
