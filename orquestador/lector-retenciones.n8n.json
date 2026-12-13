@@ -35,7 +35,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googlePalmApi",
         "sendBody": true,
@@ -54,7 +54,7 @@
       ],
       "credentials": {
         "googlePalmApi": {
-          "id": "",
+          "id": "1hhEA57CLZty6fM9",
           "name": "Google Gemini(PaLM) Api account"
         }
       }
